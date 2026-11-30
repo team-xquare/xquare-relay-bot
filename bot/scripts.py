@@ -14,6 +14,22 @@ ALIASES = {
     "npm": "node",
 }
 
+UBUNTU_DOCKER_REPO = [
+    "apt-get install -y ca-certificates curl gnupg",
+    "install -m 0755 -d /etc/apt/keyrings",
+    ". /etc/os-release",
+    'if [ "$ID" = "debian" ]; then DOCKER_OS=debian; else DOCKER_OS=ubuntu; fi',
+    'CODENAME="${VERSION_CODENAME:-$UBUNTU_CODENAME}"',
+    'curl -fsSL "https://download.docker.com/linux/${DOCKER_OS}/gpg" -o /etc/apt/keyrings/docker.asc',
+    "chmod a+r /etc/apt/keyrings/docker.asc",
+    'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${DOCKER_OS} ${CODENAME} stable" > /etc/apt/sources.list.d/docker.list',
+    "apt-get update -y",
+]
+
+REDHAT_DOCKER_REPO = [
+    'if command -v dnf >/dev/null 2>&1; then $PM -y install dnf-plugins-core; $PM config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo; else $PM -y install yum-utils; yum-config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo; fi',
+]
+
 UBUNTU_PACKAGES = {
     "curl": ["apt-get install -y curl ca-certificates"],
     "git": ["apt-get install -y git"],
@@ -22,7 +38,10 @@ UBUNTU_PACKAGES = {
     "nginx": ["apt-get install -y nginx", "systemctl enable --now nginx"],
     "python": ["apt-get install -y python3 python3-pip"],
     "node": ["apt-get install -y nodejs npm"],
-    "docker": ["apt-get install -y docker.io", "systemctl enable --now docker"],
+    "docker": [
+        "apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
+        "systemctl enable --now docker",
+    ],
     "compose": [
         "apt-get install -y docker-compose-plugin || apt-get install -y docker-compose",
     ],
@@ -36,7 +55,10 @@ REDHAT_PACKAGES = {
     "nginx": ["$PM install -y nginx", "systemctl enable --now nginx"],
     "python": ["$PM install -y python3 python3-pip"],
     "node": ["$PM install -y nodejs npm"],
-    "docker": ["$PM install -y docker || $PM install -y docker-ce", "systemctl enable --now docker"],
+    "docker": [
+        "$PM install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || $PM install -y docker",
+        "systemctl enable --now docker",
+    ],
     "compose": [
         "$PM install -y docker-compose-plugin || $PM install -y docker-compose || pip3 install docker-compose"
     ],
@@ -92,6 +114,8 @@ def install_script(family: str, packages: list[str]) -> str:
             "if command -v dnf >/dev/null 2>&1; then PM=dnf; else PM=yum; fi",
         ]
         mapping = REDHAT_PACKAGES
+        if any(package in ("docker", "compose") for package in packages):
+            lines.extend(REDHAT_DOCKER_REPO)
     else:
         lines = [
             "set -e",
@@ -99,6 +123,8 @@ def install_script(family: str, packages: list[str]) -> str:
             "apt-get update -y",
         ]
         mapping = UBUNTU_PACKAGES
+        if any(package in ("docker", "compose") for package in packages):
+            lines.extend(UBUNTU_DOCKER_REPO)
     for package in packages:
         lines.extend(mapping[package])
     return "\n".join(lines)

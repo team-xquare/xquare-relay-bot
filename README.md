@@ -59,7 +59,7 @@ python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt 
 
 `/vm setup`은 대상 VM에 지정한 비밀번호로 SSH 로그인한 뒤 `sudo`로 `enable-ssh-password-auth.sh`를 실행합니다. 대상 VM이 이미 비밀번호 SSH 로그인을 허용해야 하며, 스크립트는 `PasswordAuthentication`, `PermitRootLogin` 등을 켭니다. 비밀번호는 로그나 응답에 남지 않습니다.
 
-`/vm install`은 `packages`에 `docker,git,nginx`처럼 쉼표로 구분해 여러 패키지를 한 번에 설치합니다. `all`을 쓰면 전체 목록을 설치하며, `docker`, `compose`, `nginx`, `git`, `curl`, `htop`, `vim`, `python`, `node`를 지원합니다.
+`/vm install`은 `packages`에 `docker,git,nginx`처럼 쉼표로 구분해 여러 패키지를 한 번에 설치합니다. `all`을 쓰면 전체 목록을 설치하며, `docker`, `compose`, `nginx`, `git`, `curl`, `htop`, `vim`, `python`, `node`를 지원합니다. `docker` 또는 `compose`를 선택하면 Ubuntu/Debian 계열은 공식 Docker GPG 키와 저장소를 등록한 뒤 `docker-ce`를 설치하고, RHEL 계열은 공식 `docker-ce.repo`를 등록합니다.
 
 ## 빌드
 

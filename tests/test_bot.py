@@ -117,8 +117,11 @@ class ScriptTests(unittest.TestCase):
 
         ubuntu_install = install_script("ubuntu", ["docker", "git"])
         redhat_install = install_script("redhat", ["docker", "git"])
-        self.assertIn("apt-get install -y docker.io", ubuntu_install)
-        self.assertIn("$PM install -y docker", redhat_install)
+        self.assertIn("https://download.docker.com/linux/${DOCKER_OS}/gpg", ubuntu_install)
+        self.assertIn("signed-by=/etc/apt/keyrings/docker.asc", ubuntu_install)
+        self.assertIn("apt-get install -y docker-ce", ubuntu_install)
+        self.assertIn("https://download.docker.com/linux/centos/docker-ce.repo", redhat_install)
+        self.assertIn("$PM install -y docker-ce", redhat_install)
         self.assertIn("systemctl enable --now docker", redhat_install)
 
 
