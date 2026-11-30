@@ -8,7 +8,7 @@ import asyncssh
 import discord
 from discord import app_commands
 
-from .formatting import code_block, format_vms, pretty
+from .formatting import code_block, pretty
 from .relay import RelayError
 from .scripts import AVAILABLE_PACKAGES, install_script, parse_packages, setup_script
 
@@ -121,6 +121,38 @@ def _gateway_embed(items: list[dict[str, Any]], show_token: bool) -> discord.Emb
     return embed
 
 
+def _vm_embed(items: list[dict[str, Any]]) -> discord.Embed:
+    enabled_count = sum(1 for item in items if item.get("enabled"))
+    color = discord.Color.green() if items and enabled_count == len(items) else discord.Color.orange()
+    embed = discord.Embed(
+        title="가상 머신",
+        description=f"총 {len(items)}대 · 활성 {enabled_count}대 · 비활성 {len(items) - enabled_count}대",
+        color=color,
+    )
+    embed.timestamp = discord.utils.utcnow()
+    for item in items[:20]:
+        name = _escape(item.get("name"))
+        uid = _escape(item.get("vm_uid"))
+        status = "ON" if item.get("enabled") else "OFF"
+        target = _escape(f"{item.get('ip')}:{item.get('ssh_port', 22)}")
+        username = _escape(item.get("username"))
+        description = _escape(item.get("description", ""))
+        value = "\n".join(
+            [
+                f"**UID** `{uid}`",
+                f"**상태** `{status}`",
+                f"**주소** `{target}`",
+                f"**기본 사용자** `{username}`",
+                f"**접속** `ssh <user>-{uid}@<relay-host> -p 22022`",
+                f"**설명** {description}",
+            ]
+        )
+        embed.add_field(name=f"{name} · {status}", value=value, inline=True)
+    if len(items) > 20:
+        embed.add_field(name="추가 VM", value=f"이외 {len(items) - 20}대는 생략했습니다.", inline=False)
+    return embed
+
+
 @app_commands.command(name="ping", description="봇이 살아있는지 확인합니다.")
 @app_commands.check(is_admin)
 async def ping(interaction: discord.Interaction) -> None:
@@ -150,7 +182,7 @@ class VMGroup(app_commands.Group, name="vm"):
         await defer(interaction)
         data = await interaction.client.relay.list_vms()
         items = data.get("items", []) if isinstance(data, dict) else []
-        await reply(interaction, f"VM {len(items)}대\n{code_block(format_vms(items))}")
+        await reply(interaction, embed=_vm_embed(items))
 
     @app_commands.command(name="get", description="VM 한 대의 상세 정보를 조회합니다.")
     @app_commands.describe(uid="VM UID")

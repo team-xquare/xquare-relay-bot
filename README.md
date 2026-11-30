@@ -37,7 +37,7 @@ python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt 
 | `/ping` | 봇 상태 확인 |
 | `/relay status` | 릴레이 상태/게이트웨이 조회 |
 | `/relay health` | 헬스체크 |
-| `/vm list` | VM 목록 |
+| `/vm list` | VM 목록을 임베드로 표시 |
 | `/vm get uid:` | VM 상세 |
 | `/vm add name: ip: ...` | VM 등록 |
 | `/vm update uid: ...` | VM 수정 |

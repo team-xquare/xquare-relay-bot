@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from bot.admins import AdminStore
-from bot.commands import _gateway_embed
+from bot.commands import _gateway_embed, _vm_embed
 from bot.formatting import format_gateways, format_vms, truncate
 from bot.scripts import install_script, parse_packages, setup_script
 
@@ -71,6 +71,24 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("docker", all_packages)
         self.assertIn("node", all_packages)
         self.assertEqual(unknown, [])
+
+    def test_vm_embed(self):
+        items = [
+            {
+                "vm_uid": "abc123",
+                "name": "web-01",
+                "ip": "10.0.0.1",
+                "ssh_port": 22,
+                "username": "root",
+                "enabled": True,
+                "description": "prod",
+            }
+        ]
+        embed = _vm_embed(items)
+        self.assertEqual(embed.title, "가상 머신")
+        self.assertIn("web-01", embed.fields[0].name)
+        self.assertIn("abc123", embed.fields[0].value)
+        self.assertIn("10.0.0.1:22", embed.fields[0].value)
 
     def test_gateway_embed(self):
         items = [
