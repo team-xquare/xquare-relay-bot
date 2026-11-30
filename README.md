@@ -4,10 +4,10 @@
 
 ## 배포 (한 줄)
 
-`DISCORD_TOKEN`, `RELAY_API_KEY`를 환경변수로 설정한 뒤 아래 한 줄을 실행합니다.
+현재 디렉터리에 `.env` 파일을 둔 뒤 아래 한 줄을 실행합니다. `export`부터 배포까지 한 줄입니다.
 
 ```bash
-sudo -E docker pull sungjujjang/xquare-relay-bot:latest && (sudo -E docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo -E docker run -d --name xquare-relay-bot --restart unless-stopped -v xquare-relay-bot-data:/app/data -e DISCORD_TOKEN -e RELAY_API_KEY -e RELAY_URL=https://xquare-relay-admin.dsmhs.kr -e DEFAULT_ADMIN_ID=1337070890323673182 sungjujjang/xquare-relay-bot:latest
+export $(grep -vE '^[[:space:]]*(#|$)' ./.env | xargs) && sudo -E docker pull sungjujjang/xquare-relay-bot:latest && (sudo -E docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo -E docker run -d --name xquare-relay-bot --restart unless-stopped -v xquare-relay-bot-data:/app/data -e DISCORD_TOKEN -e RELAY_API_KEY -e RELAY_URL=https://xquare-relay-admin.dsmhs.kr -e DEFAULT_ADMIN_ID=1337070890323673182 sungjujjang/xquare-relay-bot:latest
 ```
 
 ## 환경변수
