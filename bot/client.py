@@ -50,6 +50,9 @@ class RelayBot(commands.Bot):
         if isinstance(error, app_commands.CheckFailure):
             return
         original = error.original if isinstance(error, app_commands.CommandInvokeError) else error
+        if isinstance(original, discord.NotFound) and original.code == 10062:
+            log.debug("ignored expired interaction for %s", name)
+            return
         if isinstance(original, RelayError):
             await reply(interaction, f"릴레이 API 오류\n```\n{original}\n```")
             log.warning("command %s relay error: %s", name, original)

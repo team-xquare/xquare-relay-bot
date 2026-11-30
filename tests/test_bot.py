@@ -3,7 +3,9 @@ import tempfile
 import unittest
 
 from bot.admins import AdminStore
+from bot.commands import _gateway_embed
 from bot.formatting import format_gateways, format_vms, truncate
+from bot.scripts import install_script, parse_packages, setup_script
 
 
 class AdminStoreTests(unittest.TestCase):
@@ -57,6 +59,49 @@ class FormattingTests(unittest.TestCase):
     def test_truncate(self):
         self.assertEqual(truncate("short", 10), "short")
         self.assertLessEqual(len(truncate("x" * 100, 30)), 30)
+
+
+class ScriptTests(unittest.TestCase):
+    def test_parse_packages(self):
+        selected, unknown = parse_packages("docker,git,docker-compose,nope,python3")
+        self.assertEqual(selected, ["docker", "git", "compose", "python"])
+        self.assertEqual(unknown, ["nope"])
+
+        all_packages, unknown = parse_packages("all")
+        self.assertIn("docker", all_packages)
+        self.assertIn("node", all_packages)
+        self.assertEqual(unknown, [])
+
+    def test_gateway_embed(self):
+        items = [
+            {
+                "name": "gw-1",
+                "online": True,
+                "sessions": 2,
+                "enabled": True,
+                "token": "secret-token",
+                "description": "seoul",
+            }
+        ]
+        embed = _gateway_embed(items, False)
+        self.assertEqual(embed.title, "게이트웨이 상태")
+        self.assertIn("gw-1", embed.fields[0].name)
+        self.assertIn("secr...", embed.fields[0].value)
+        embed_with_token = _gateway_embed(items, True)
+        self.assertIn("secret-token", embed_with_token.fields[0].value)
+
+    def test_scripts_by_family(self):
+        ubuntu_setup = setup_script("ubuntu")
+        redhat_setup = setup_script("redhat")
+        self.assertIn("apt-get", ubuntu_setup)
+        self.assertNotIn("apt-get", redhat_setup)
+        self.assertIn("$PM install -y curl", redhat_setup)
+
+        ubuntu_install = install_script("ubuntu", ["docker", "git"])
+        redhat_install = install_script("redhat", ["docker", "git"])
+        self.assertIn("apt-get install -y docker.io", ubuntu_install)
+        self.assertIn("$PM install -y docker", redhat_install)
+        self.assertIn("systemctl enable --now docker", redhat_install)
 
 
 if __name__ == "__main__":
