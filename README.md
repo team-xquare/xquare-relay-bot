@@ -7,7 +7,7 @@
 현재 디렉터리에 `.env` 파일을 둔 뒤 아래 한 줄을 실행합니다. `export`부터 배포까지 한 줄입니다.
 
 ```bash
-export $(grep -vE '^[[:space:]]*(#|$)' ./.env | xargs) && sudo -E docker pull sungjujjang/xquare-relay-bot:latest && (sudo -E docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo -E docker run -d --name xquare-relay-bot --restart unless-stopped -v xquare-relay-bot-data:/app/data -e DISCORD_TOKEN -e RELAY_API_KEY -e RELAY_URL=https://xquare-relay-admin.dsmhs.kr -e DEFAULT_ADMIN_ID=1337070890323673182 sungjujjang/xquare-relay-bot:latest
+export $(grep -vE '^[[:space:]]*(#|$)' ./.env | xargs) && sudo -E docker pull sungjujjang/xquare-relay-bot:latest && (sudo -E docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo -E docker run -d --name xquare-relay-bot --restart unless-stopped --dns 8.8.8.8 --dns 1.1.1.1 -v xquare-relay-bot-data:/app/data -e DISCORD_TOKEN -e RELAY_API_KEY -e RELAY_URL=https://xquare-relay-admin.dsmhs.kr -e DEFAULT_ADMIN_ID=1337070890323673182 sungjujjang/xquare-relay-bot:latest
 ```
 
 ## 환경변수
@@ -30,7 +30,7 @@ python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt 
 
 ## 명령어
 
-모든 명령어는 관리자만 사용할 수 있으며 응답은 ephemeral로 표시됩니다.
+모든 명령어는 관리자만 사용할 수 있으며 응답은 채널에 공개되어 기록으로 남습니다. `/gateway list show_token:true`는 토큰이 채널에 노출되니 주의하세요.
 
 | 명령어 | 설명 |
 | --- | --- |

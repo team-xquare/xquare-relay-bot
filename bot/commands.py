@@ -25,16 +25,16 @@ OS_CHOICES = [
 async def is_admin(interaction: discord.Interaction) -> bool:
     if interaction.client.admin_store.is_admin(interaction.user.id):
         return True
-    await interaction.response.send_message("관리자만 사용할 수 있는 명령어입니다.", ephemeral=True)
+    await interaction.response.send_message("관리자만 사용할 수 있는 명령어입니다.")
     return False
 
 
 async def reply(interaction: discord.Interaction, content: str | None = None, *, embed: discord.Embed | None = None) -> None:
     try:
         if interaction.response.is_done():
-            await interaction.followup.send(content, embed=embed, ephemeral=True)
+            await interaction.followup.send(content, embed=embed)
         else:
-            await interaction.response.send_message(content, embed=embed, ephemeral=True)
+            await interaction.response.send_message(content, embed=embed)
     except discord.NotFound as exc:
         if exc.code != 10062:
             raise
@@ -42,7 +42,7 @@ async def reply(interaction: discord.Interaction, content: str | None = None, *,
 
 async def defer(interaction: discord.Interaction) -> None:
     if not interaction.response.is_done():
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(thinking=True)
 
 
 def _redact(text: str, *secrets: str) -> str:
