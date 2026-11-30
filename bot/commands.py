@@ -8,20 +8,18 @@ import asyncssh
 import discord
 from discord import app_commands
 
-from .formatting import code_block, format_gateways, format_vms, pretty
+from .formatting import code_block, format_vms, pretty
 from .relay import RelayError
+from .scripts import AVAILABLE_PACKAGES, install_script, parse_packages, setup_script
 
 
 log = logging.getLogger("xquare.commands")
 
-SETUP_URL = "https://raw.githubusercontent.com/team-xquare/xquare-ct-relay-v2/main/scripts/enable-ssh-password-auth.sh"
-SETUP_SCRIPT = f"""set -e
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y curl
-curl -fsSL "{SETUP_URL}" -o /tmp/xquare-ssh-setup.sh
-bash /tmp/xquare-ssh-setup.sh
-"""
+OS_CHOICES = [
+    app_commands.Choice(name="auto (자동 감지)", value="auto"),
+    app_commands.Choice(name="ubuntu / debian", value="ubuntu"),
+    app_commands.Choice(name="redhat / centos / fedora", value="redhat"),
+]
 
 
 async def is_admin(interaction: discord.Interaction) -> bool:
@@ -31,11 +29,15 @@ async def is_admin(interaction: discord.Interaction) -> bool:
     return False
 
 
-async def reply(interaction: discord.Interaction, content: str) -> None:
-    if interaction.response.is_done():
-        await interaction.followup.send(content, ephemeral=True)
-    else:
-        await interaction.response.send_message(content, ephemeral=True)
+async def reply(interaction: discord.Interaction, content: str | None = None, *, embed: discord.Embed | None = None) -> None:
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(content, embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(content, embed=embed, ephemeral=True)
+    except discord.NotFound as exc:
+        if exc.code != 10062:
+            raise
 
 
 async def defer(interaction: discord.Interaction) -> None:
@@ -53,6 +55,70 @@ def _redact(text: str, *secrets: str) -> str:
 
 def _compact(payload: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in payload.items() if value is not None}
+
+
+def _connect(host: str, username: str, password: str):
+    return asyncssh.connect(
+        host=host,
+        username=username,
+        password=password,
+        known_hosts=None,
+        connect_timeout=15,
+    )
+
+
+async def _resolve_family(conn: asyncssh.SSHClientConnection, requested: str) -> str:
+    if requested != "auto":
+        return requested
+    result = await conn.run("cat /etc/os-release 2>/dev/null || true")
+    text = (result.stdout or "").lower()
+    if any(name in text for name in ("ubuntu", "debian", "linuxmint", "pop!_os")):
+        return "ubuntu"
+    if any(name in text for name in ("rhel", "centos", "fedora", "rocky", "alma", "amzn", "oracle")):
+        return "redhat"
+    raise ValueError("OS 자동 감지에 실패했습니다. os 옵션을 직접 지정해 주세요.")
+
+
+async def _run_sudo(conn: asyncssh.SSHClientConnection, script: str, password: str, timeout: int = 600) -> tuple[int, str]:
+    command = f"sudo -S bash -c {shlex.quote(script)}"
+    result = await conn.run(command, input=f"{password}\n", stderr=asyncssh.STDOUT, timeout=timeout)
+    return result.exit_status, _redact(result.stdout or "", password)
+
+
+def _escape(value: object) -> str:
+    return discord.utils.escape_markdown(str(value if value is not None else "-"))
+
+
+def _gateway_embed(items: list[dict[str, Any]], show_token: bool) -> discord.Embed:
+    online_count = sum(1 for item in items if item.get("online"))
+    color = discord.Color.green() if items and online_count == len(items) else discord.Color.orange()
+    embed = discord.Embed(
+        title="게이트웨이 상태",
+        description=f"총 {len(items)}개 · 온라인 {online_count}개 · 오프라인 {len(items) - online_count}개",
+        color=color,
+    )
+    embed.timestamp = discord.utils.utcnow()
+    for item in items[:20]:
+        name = _escape(item.get("name"))
+        status = "ONLINE" if item.get("online") else "OFFLINE"
+        enabled = "ON" if item.get("enabled") else "OFF"
+        token = str(item.get("token") or "-")
+        if not show_token and token != "-":
+            token = f"{token[:4]}..."
+        description = _escape(item.get("description", ""))
+        value = "\n".join(
+            [
+                f"**상태** `{status}`",
+                f"**활성** `{enabled}`",
+                f"**세션** `{item.get('sessions', 0)}`",
+                f"**토큰** `{_escape(token)}`",
+                f"**설명** {description}",
+            ]
+        )
+        embed.add_field(name=f"{name} · {status}", value=value, inline=True)
+    if len(items) > 20:
+        embed.add_field(name="추가 게이트웨이", value=f"이외 {len(items) - 20}개는 생략했습니다.", inline=False)
+    return embed
 
 
 @app_commands.command(name="ping", description="봇이 살아있는지 확인합니다.")
@@ -188,35 +254,88 @@ class VMGroup(app_commands.Group, name="vm"):
         data = await interaction.client.relay.delete_vm(uid)
         await reply(interaction, f"VM {uid} 삭제 완료\n{pretty(data)}")
 
-    @app_commands.command(name="setup", description="VM에 SSH 접속해 비밀번호 인증 시작 스크립트를 실행합니다.")
+    @app_commands.command(name="setup-script", description="셋업 스크립트를 복사할 수 있도록 출력합니다.")
+    @app_commands.describe(os="대상 OS (auto는 출력용 기본값인 ubuntu)")
+    @app_commands.choices(os=OS_CHOICES)
+    @app_commands.check(is_admin)
+    async def show_setup(self, interaction: discord.Interaction, os: str = "auto") -> None:
+        await defer(interaction)
+        family = "ubuntu" if os == "auto" else os
+        await reply(interaction, f"{family} 셋업 스크립트\n{code_block(setup_script(family))}")
+
+    @app_commands.command(name="setup", description="VM에 SSH 접속해 비밀번호 인증 셋업 스크립트를 실행합니다.")
     @app_commands.describe(
         host="대상 VM IP",
         username="SSH 사용자 이름",
         password="SSH 및 sudo 비밀번호 (응답에 노출되지 않습니다)",
+        os="대상 OS (기본 자동 감지)",
     )
+    @app_commands.choices(os=OS_CHOICES)
     @app_commands.check(is_admin)
-    async def setup(self, interaction: discord.Interaction, host: str, username: str, password: str) -> None:
+    async def setup(
+        self,
+        interaction: discord.Interaction,
+        host: str,
+        username: str,
+        password: str,
+        os: str = "auto",
+    ) -> None:
         await defer(interaction)
-        command = f"sudo -S bash -c {shlex.quote(SETUP_SCRIPT)}"
         try:
-            async with asyncssh.connect(
-                host=host,
-                username=username,
-                password=password,
-                known_hosts=None,
-                connect_timeout=15,
-            ) as conn:
-                result = await conn.run(
-                    command,
-                    input=f"{password}\n",
-                    stderr=asyncssh.STDOUT,
-                    timeout=300,
-                )
-            output = _redact(result.stdout or "", password)
-            if result.exit_status != 0:
-                await reply(interaction, f"스크립트 실패 (exit {result.exit_status})\n{code_block(output)}")
+            async with _connect(host, username, password) as conn:
+                family = await _resolve_family(conn, os)
+                status, output = await _run_sudo(conn, setup_script(family), password)
+            if status != 0:
+                await reply(interaction, f"{family} 셋업 실패 (exit {status})\n{code_block(output)}")
                 return
-            await reply(interaction, f"스크립트 실행 완료\n{code_block(output or '출력 없음')}")
+            await reply(interaction, f"{family} 셋업 완료\n{code_block(output or '출력 없음')}")
+        except Exception as exc:
+            await reply(interaction, f"SSH 실행 실패\n{code_block(_redact(str(exc), password))}")
+
+    @app_commands.command(name="packages", description="설치 가능한 패키지 목록을 출력합니다.")
+    @app_commands.check(is_admin)
+    async def packages(self, interaction: discord.Interaction) -> None:
+        await defer(interaction)
+        await reply(
+            interaction,
+            f"설치 가능: {', '.join(AVAILABLE_PACKAGES)}, all\n"
+            "예시: `/vm install host:1.2.3.4 username:root password:... packages:docker,git,nginx os:auto`",
+        )
+
+    @app_commands.command(name="install", description="SSH로 접속해 선택한 패키지를 한 번에 설치합니다.")
+    @app_commands.describe(
+        host="대상 VM IP",
+        username="SSH 사용자 이름",
+        password="SSH 및 sudo 비밀번호 (응답에 노출되지 않습니다)",
+        packages="쉼표로 구분해 설치할 패키지 (예: docker,git,nginx / all)",
+        os="대상 OS (기본 자동 감지)",
+    )
+    @app_commands.choices(os=OS_CHOICES)
+    @app_commands.check(is_admin)
+    async def install(
+        self,
+        interaction: discord.Interaction,
+        host: str,
+        username: str,
+        password: str,
+        packages: str,
+        os: str = "auto",
+    ) -> None:
+        await defer(interaction)
+        selected, unknown = parse_packages(packages)
+        if unknown or not selected:
+            detail = f"알 수 없는 패키지: {', '.join(unknown)}\n" if unknown else ""
+            await reply(interaction, f"{detail}설치 가능: {', '.join(AVAILABLE_PACKAGES)}, all")
+            return
+        try:
+            async with _connect(host, username, password) as conn:
+                family = await _resolve_family(conn, os)
+                status, output = await _run_sudo(conn, install_script(family, selected), password, timeout=900)
+            label = ", ".join(selected)
+            if status != 0:
+                await reply(interaction, f"{family} 설치 실패 (exit {status}) - {label}\n{code_block(output)}")
+                return
+            await reply(interaction, f"{family} 설치 완료 - {label}\n{code_block(output or '출력 없음')}")
         except Exception as exc:
             await reply(interaction, f"SSH 실행 실패\n{code_block(_redact(str(exc), password))}")
 
@@ -229,7 +348,7 @@ class GatewayGroup(app_commands.Group, name="gateway"):
         await defer(interaction)
         data = await interaction.client.relay.list_gateways()
         items = data.get("items", []) if isinstance(data, dict) else []
-        await reply(interaction, f"게이트웨이 {len(items)}개\n{code_block(format_gateways(items, show_token))}")
+        await reply(interaction, embed=_gateway_embed(items, show_token))
 
     @app_commands.command(name="add", description="게이트웨이를 등록합니다.")
     @app_commands.describe(

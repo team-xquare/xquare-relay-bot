@@ -43,8 +43,11 @@ python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt 
 | `/vm update uid: ...` | VM 수정 |
 | `/vm enable uid:` / `/vm disable uid:` | VM 활성/비활성 |
 | `/vm delete uid:` | VM 삭제 |
-| `/vm setup host: username: password:` | SSH 접속 후 비밀번호 인증 스크립트 실행 |
-| `/gateway list show_token:` | 게이트웨이 목록 (기본 토큰 마스킹) |
+| `/vm setup-script os:` | 셋업 스크립트를 복사 가능하게 출력 |
+| `/vm setup host: username: password: os:` | SSH 접속 후 비밀번호 인증 스크립트 실행 |
+| `/vm packages` | 설치 가능한 패키지 목록 |
+| `/vm install host: username: password: packages: os:` | SSH 접속 후 여러 패키지 한 번에 설치 |
+| `/gateway list show_token:` | 게이트웨이 목록을 임베드로 표시 (기본 토큰 마스킹) |
 | `/gateway add name: ...` | 게이트웨이 등록 |
 | `/gateway update name: ...` | 게이트웨이 수정 |
 | `/gateway enable name:` / `/gateway disable name:` | 게이트웨이 활성/비활성 |
@@ -52,7 +55,11 @@ python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt 
 | `/admin list` | 관리자 목록 |
 | `/admin add user_id:` / `/admin remove user_id:` | 관리자 추가/제거 |
 
+`os`는 `auto`, `ubuntu`, `redhat` 중 선택합니다. `auto`는 원격 `/etc/os-release`를 읽어 자동 판별합니다.
+
 `/vm setup`은 대상 VM에 지정한 비밀번호로 SSH 로그인한 뒤 `sudo`로 `enable-ssh-password-auth.sh`를 실행합니다. 대상 VM이 이미 비밀번호 SSH 로그인을 허용해야 하며, 스크립트는 `PasswordAuthentication`, `PermitRootLogin` 등을 켭니다. 비밀번호는 로그나 응답에 남지 않습니다.
+
+`/vm install`은 `packages`에 `docker,git,nginx`처럼 쉼표로 구분해 여러 패키지를 한 번에 설치합니다. `all`을 쓰면 전체 목록을 설치하며, `docker`, `compose`, `nginx`, `git`, `curl`, `htop`, `vim`, `python`, `node`를 지원합니다.
 
 ## 빌드
 
