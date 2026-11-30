@@ -1,0 +1,61 @@
+# XQUARE Relay Discord Bot
+
+디스코드 슬래시 명령어로 `xquare-ct-relay-v2` 관리 API를 제어하는 봇입니다.
+
+## 배포 (한 줄)
+
+`DISCORD_TOKEN`, `RELAY_API_KEY`를 환경변수로 설정한 뒤 아래 한 줄을 실행합니다.
+
+```bash
+sudo -E docker pull sungjujjang/xquare-relay-bot:latest && (sudo -E docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo -E docker run -d --name xquare-relay-bot --restart unless-stopped -v xquare-relay-bot-data:/app/data -e DISCORD_TOKEN -e RELAY_API_KEY -e RELAY_URL=https://xquare-relay-admin.dsmhs.kr -e DEFAULT_ADMIN_ID=1337070890323673182 sungjujjang/xquare-relay-bot:latest
+```
+
+## 환경변수
+
+| 이름 | 기본값 | 설명 |
+| --- | --- | --- |
+| `DISCORD_TOKEN` | 필수 | Discord 봇 토큰 |
+| `RELAY_API_KEY` | 필수 | 릴레이 관리 API 키 (`X-API-Key`) |
+| `RELAY_URL` | `https://xquare-relay-admin.dsmhs.kr` | 릴레이 주소 |
+| `DISCORD_GUILD_ID` | 비어 있음 | 지정하면 해당 서버에만 커맨드를 즉시 동기화 |
+| `DEFAULT_ADMIN_ID` | `1337070890323673182` | 최초 관리자 Discord 유저 ID |
+| `DB_PATH` | `data/admins.db` | 관리자 SQLite 경로 |
+| `LOG_LEVEL` | `INFO` | 로그 레벨 |
+
+## 로컬 실행
+
+```bash
+python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && cp .env.example .env && python main.py
+```
+
+## 명령어
+
+모든 명령어는 관리자만 사용할 수 있으며 응답은 ephemeral로 표시됩니다.
+
+| 명령어 | 설명 |
+| --- | --- |
+| `/ping` | 봇 상태 확인 |
+| `/relay status` | 릴레이 상태/게이트웨이 조회 |
+| `/relay health` | 헬스체크 |
+| `/vm list` | VM 목록 |
+| `/vm get uid:` | VM 상세 |
+| `/vm add name: ip: ...` | VM 등록 |
+| `/vm update uid: ...` | VM 수정 |
+| `/vm enable uid:` / `/vm disable uid:` | VM 활성/비활성 |
+| `/vm delete uid:` | VM 삭제 |
+| `/vm setup host: username: password:` | SSH 접속 후 비밀번호 인증 스크립트 실행 |
+| `/gateway list show_token:` | 게이트웨이 목록 (기본 토큰 마스킹) |
+| `/gateway add name: ...` | 게이트웨이 등록 |
+| `/gateway update name: ...` | 게이트웨이 수정 |
+| `/gateway enable name:` / `/gateway disable name:` | 게이트웨이 활성/비활성 |
+| `/gateway delete name:` | 게이트웨이 삭제 |
+| `/admin list` | 관리자 목록 |
+| `/admin add user_id:` / `/admin remove user_id:` | 관리자 추가/제거 |
+
+`/vm setup`은 대상 VM에 지정한 비밀번호로 SSH 로그인한 뒤 `sudo`로 `enable-ssh-password-auth.sh`를 실행합니다. 대상 VM이 이미 비밀번호 SSH 로그인을 허용해야 하며, 스크립트는 `PasswordAuthentication`, `PermitRootLogin` 등을 켭니다. 비밀번호는 로그나 응답에 남지 않습니다.
+
+## 빌드
+
+```bash
+sudo docker build -t sungjujjang/xquare-relay-bot:latest . && sudo docker push sungjujjang/xquare-relay-bot:latest
+```
