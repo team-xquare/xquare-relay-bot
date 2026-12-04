@@ -9,7 +9,6 @@ from discord.ext import commands
 from .admins import AdminStore
 from .commands import register_commands, reply
 from .config import Config
-from .proxmox import ProxmoxClient, ProxmoxError
 from .relay import RelayClient, RelayError
 
 
@@ -22,7 +21,6 @@ class RelayBot(commands.Bot):
         self.config = config
         self.admin_store = admin_store
         self.relay = RelayClient(config.relay_url, config.relay_api_key)
-        self.proxmox = ProxmoxClient(config)
         self.tree.error(self.on_tree_error)
 
     async def setup_hook(self) -> None:
@@ -42,7 +40,6 @@ class RelayBot(commands.Bot):
 
     async def close(self) -> None:
         await self.relay.close()
-        await self.proxmox.close()
         await super().close()
 
     async def on_ready(self) -> None:
@@ -59,10 +56,6 @@ class RelayBot(commands.Bot):
         if isinstance(original, RelayError):
             await reply(interaction, f"릴레이 API 오류\n```\n{original}\n```")
             log.warning("command %s relay error: %s", name, original)
-            return
-        if isinstance(original, ProxmoxError):
-            await reply(interaction, f"Proxmox 오류\n```\n{original}\n```")
-            log.warning("command %s proxmox error: %s", name, original)
             return
         await reply(interaction, f"명령어 실행 실패\n```\n{type(original).__name__}: {original}\n```")
         log.warning("command %s failed: %s: %s", name, type(original).__name__, original)

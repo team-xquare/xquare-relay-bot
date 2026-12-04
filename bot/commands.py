@@ -10,8 +10,7 @@ from discord import app_commands
 
 from .formatting import code_block, pretty
 from .relay import RelayError
-from .proxmox import ProxmoxClient, ProxmoxError
-from .scripts import AVAILABLE_PACKAGES, family_from_os_release, install_script, parse_packages, setup_script
+from .scripts import AVAILABLE_PACKAGES, install_script, parse_packages, setup_script
 
 
 log = logging.getLogger("xquare.commands")
@@ -72,7 +71,12 @@ async def _resolve_family(conn: asyncssh.SSHClientConnection, requested: str) ->
     if requested != "auto":
         return requested
     result = await conn.run("cat /etc/os-release 2>/dev/null || true")
-    return family_from_os_release(result.stdout or "")
+    text = (result.stdout or "").lower()
+    if any(name in text for name in ("ubuntu", "debian", "linuxmint", "pop!_os")):
+        return "ubuntu"
+    if any(name in text for name in ("rhel", "centos", "fedora", "rocky", "alma", "amzn", "oracle")):
+        return "redhat"
+    raise ValueError("OS 자동 감지에 실패했습니다. os 옵션을 직접 지정해 주세요.")
 
 
 async def _run_sudo(conn: asyncssh.SSHClientConnection, script: str, password: str, timeout: int = 600) -> tuple[int, str]:
@@ -147,46 +151,6 @@ def _vm_embed(items: list[dict[str, Any]]) -> discord.Embed:
     if len(items) > 20:
         embed.add_field(name="추가 VM", value=f"이외 {len(items) - 20}대는 생략했습니다.", inline=False)
     return embed
-
-
-def _ct_embed(items: list[dict[str, Any]]) -> discord.Embed:
-    running_count = sum(1 for item in items if item.get("status") == "running")
-    color = discord.Color.green() if items and running_count == len(items) else discord.Color.orange()
-    embed = discord.Embed(
-        title="Proxmox CT",
-        description=f"총 {len(items)}대 · 실행 {running_count}대 · 중지 {len(items) - running_count}대",
-        color=color,
-    )
-    embed.timestamp = discord.utils.utcnow()
-    for item in items[:20]:
-        vmid = item.get("vmid")
-        name = _escape(item.get("name") or f"CT{vmid}")
-        status = str(item.get("status") or "unknown").upper()
-        ip = _escape(item.get("ip") or "-")
-        memory = round((item.get("maxmem") or 0) / 1024 / 1024)
-        disk = round((item.get("maxdisk") or 0) / 1024 / 1024 / 1024, 1)
-        value = "\n".join(
-            [
-                f"**VMID** `{vmid}`",
-                f"**상태** `{status}`",
-                f"**IP** `{ip}`",
-                f"**메모리** `{memory} MiB`",
-                f"**디스크** `{disk} GiB`",
-            ]
-        )
-        embed.add_field(name=f"{name} · {status}", value=value, inline=True)
-    if len(items) > 20:
-        embed.add_field(name="추가 CT", value=f"이외 {len(items) - 20}대는 생략했습니다.", inline=False)
-    return embed
-
-
-async def _relay_uid_by_name(bot: Any, name: str) -> str | None:
-    data = await bot.relay.list_vms()
-    items = data.get("items", []) if isinstance(data, dict) else []
-    for item in items:
-        if item.get("name") == name:
-            return item.get("uid") or item.get("vm_uid")
-    return None
 
 
 @app_commands.command(name="ping", description="봇이 살아있는지 확인합니다.")
@@ -485,144 +449,6 @@ class GatewayGroup(app_commands.Group, name="gateway"):
         await reply(interaction, f"게이트웨이 {name} 삭제 완료\n{pretty(data)}")
 
 
-class CTGroup(app_commands.Group, name="ct"):
-    @app_commands.command(name="list", description="Proxmox CT 목록을 조회합니다.")
-    @app_commands.check(is_admin)
-    async def list(self, interaction: discord.Interaction) -> None:
-        await defer(interaction)
-        items = await interaction.client.proxmox.list_cts()
-        await reply(interaction, embed=_ct_embed(items))
-
-    @app_commands.command(name="create", description="CT를 만들고 자동 설정/패키지 설치 후 릴레이에 등록합니다.")
-    @app_commands.describe(
-        hostname="CT 호스트명",
-        packages="설치할 패키지, 쉼표 구분 (예: docker,git,curl)",
-        vmid="지정할 VMID, 비우면 자동",
-        cores="CPU 코어 수",
-        memory="메모리 MiB",
-        disk="디스크 GiB",
-        os="OS 계열",
-        bridge="네트워크 브리지",
-        template="OS 템플릿 경로",
-        relay="릴레이 API에도 등록할지 여부",
-    )
-    @app_commands.choices(os=OS_CHOICES)
-    @app_commands.check(is_admin)
-    async def create(
-        self,
-        interaction: discord.Interaction,
-        hostname: str,
-        packages: str = "docker,git,curl",
-        vmid: Optional[int] = None,
-        cores: Optional[int] = None,
-        memory: Optional[int] = None,
-        disk: Optional[int] = None,
-        os: str = "auto",
-        bridge: Optional[str] = None,
-        template: Optional[str] = None,
-        relay: bool = True,
-    ) -> None:
-        await defer(interaction)
-        client = interaction.client
-        if not client.proxmox.enabled:
-            await reply(interaction, "PROXMOX_TOKEN_ID와 PROXMOX_TOKEN_SECRET을 설정해 주세요.")
-            return
-        selected, unknown = parse_packages(packages)
-        if unknown or not selected:
-            await reply(interaction, f"패키지 확인 필요: 알 수 없음={unknown or '-'}")
-            return
-        result = await client.proxmox.provision_ct(
-            hostname=hostname,
-            packages=selected,
-            cores=cores or 1,
-            memory=memory or 1024,
-            disk=disk or 8,
-            vmid=vmid,
-            os_family=os,
-            bridge=bridge,
-            template=template,
-        )
-        relay_message = "등록 생략"
-        if relay:
-            payload = {
-                "name": hostname,
-                "ip": result["ip"],
-                "ssh_port": 22,
-                "username": "root",
-                "description": f"Proxmox CT {result['vmid']} on {result['node']}",
-                "enabled": True,
-            }
-            try:
-                data = await client.relay.create_vm(payload)
-                uid = data.get("uid") or data.get("vm_uid") if isinstance(data, dict) else None
-                relay_message = f"등록 완료 (`{uid}`)" if uid else "등록 완료"
-            except RelayError as exc:
-                relay_message = f"등록 실패: {exc}"
-        embed = _ct_embed(
-            [
-                {
-                    "vmid": result["vmid"],
-                    "name": hostname,
-                    "status": "running",
-                    "ip": result["ip"],
-                }
-            ]
-        )
-        await reply(
-            interaction,
-            f"CT 생성 완료 · OS `{result['os']}` · 패키지 `{', '.join(selected)}`\n릴레이: {relay_message}",
-            embed=embed,
-        )
-
-    @app_commands.command(name="ip", description="CT의 IP 주소를 조회합니다.")
-    @app_commands.describe(vmid="CT VMID")
-    @app_commands.check(is_admin)
-    async def ip(self, interaction: discord.Interaction, vmid: int) -> None:
-        await defer(interaction)
-        ip = await interaction.client.proxmox.ct_ip(vmid)
-        await reply(interaction, f"CT {vmid} IP: `{ip or '확인 불가'}`")
-
-    @app_commands.command(name="start", description="CT를 시작합니다.")
-    @app_commands.describe(vmid="CT VMID")
-    @app_commands.check(is_admin)
-    async def start(self, interaction: discord.Interaction, vmid: int) -> None:
-        await defer(interaction)
-        upid = await interaction.client.proxmox.status_action(vmid, "start")
-        await interaction.client.proxmox.wait_task(upid)
-        await reply(interaction, f"CT {vmid} 시작 완료")
-
-    @app_commands.command(name="stop", description="CT를 종료합니다.")
-    @app_commands.describe(vmid="CT VMID", force="강제 종료 여부")
-    @app_commands.check(is_admin)
-    async def stop(self, interaction: discord.Interaction, vmid: int, force: bool = False) -> None:
-        await defer(interaction)
-        action = "stop" if force else "shutdown"
-        upid = await interaction.client.proxmox.status_action(vmid, action)
-        await interaction.client.proxmox.wait_task(upid)
-        await reply(interaction, f"CT {vmid} 종료 완료")
-
-    @app_commands.command(name="delete", description="CT를 삭제하고 릴레이 등록도 제거합니다.")
-    @app_commands.describe(vmid="CT VMID", force="실행 중이어도 강제 삭제")
-    @app_commands.check(is_admin)
-    async def delete(self, interaction: discord.Interaction, vmid: int, force: bool = False) -> None:
-        await defer(interaction)
-        client = interaction.client
-        items = await client.proxmox.list_cts()
-        target = next((item for item in items if str(item.get("vmid")) == str(vmid)), None)
-        name = str(target.get("name")) if target else f"CT{vmid}"
-        upid = await client.proxmox.delete_ct(vmid, force=force)
-        await client.proxmox.wait_task(upid)
-        relay_message = "릴레이 등록 없음"
-        uid = await _relay_uid_by_name(client, name)
-        if uid:
-            try:
-                await client.relay.delete_vm(uid)
-                relay_message = f"릴레이 등록 제거 (`{uid}`)"
-            except RelayError as exc:
-                relay_message = f"릴레이 제거 실패: {exc}"
-        await reply(interaction, f"CT {vmid} ({name}) 삭제 완료 · {relay_message}")
-
-
 class AdminGroup(app_commands.Group, name="admin"):
     @app_commands.command(name="list", description="봇 관리자 목록을 조회합니다.")
     @app_commands.check(is_admin)
@@ -660,6 +486,5 @@ def register_commands(bot: discord.Client) -> None:
     bot.tree.add_command(ping)
     bot.tree.add_command(RelayGroup())
     bot.tree.add_command(VMGroup())
-    bot.tree.add_command(CTGroup())
     bot.tree.add_command(GatewayGroup())
     bot.tree.add_command(AdminGroup())

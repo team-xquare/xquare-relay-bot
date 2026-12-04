@@ -1,31 +1,11 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from bot.admins import AdminStore
-from bot.config import Config
-from bot.commands import _ct_embed, _gateway_embed, _vm_embed
+from bot.commands import _gateway_embed, _vm_embed
 from bot.formatting import format_gateways, format_vms, truncate
-from bot.proxmox import ProxmoxClient
-from bot.scripts import family_from_os_release, install_script, parse_packages, setup_script
-
-
-class ConfigTests(unittest.TestCase):
-    def test_proxmox_client_init_without_running_loop(self):
-        with patch.dict(
-            os.environ,
-            {
-                "DISCORD_TOKEN": "token",
-                "RELAY_API_KEY": "key",
-                "DB_PATH": os.path.join(tempfile.gettempdir(), "admins-test.db"),
-            },
-            clear=True,
-        ):
-            config = Config.from_env()
-        client = ProxmoxClient(config)
-        self.assertFalse(client.enabled)
-        self.assertIsNone(client.session)
+from bot.scripts import install_script, parse_packages, setup_script
 
 
 class AdminStoreTests(unittest.TestCase):
@@ -110,22 +90,6 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("abc123", embed.fields[0].value)
         self.assertIn("10.0.0.1:22", embed.fields[0].value)
 
-    def test_ct_embed(self):
-        items = [
-            {
-                "vmid": 101,
-                "name": "ct-web",
-                "status": "running",
-                "ip": "10.0.0.5",
-                "maxmem": 1024 * 1024 * 1024,
-                "maxdisk": 8 * 1024 * 1024 * 1024,
-            }
-        ]
-        embed = _ct_embed(items)
-        self.assertEqual(embed.title, "Proxmox CT")
-        self.assertIn("ct-web", embed.fields[0].name)
-        self.assertIn("10.0.0.5", embed.fields[0].value)
-
     def test_gateway_embed(self):
         items = [
             {
@@ -143,12 +107,6 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("secr...", embed.fields[0].value)
         embed_with_token = _gateway_embed(items, True)
         self.assertIn("secret-token", embed_with_token.fields[0].value)
-
-    def test_family_detection(self):
-        self.assertEqual(family_from_os_release('ID=ubuntu\nVERSION_CODENAME=noble'), "ubuntu")
-        self.assertEqual(family_from_os_release('ID="rocky"\nID_LIKE="rhel fedora"'), "redhat")
-        with self.assertRaises(ValueError):
-            family_from_os_release("ID=unknown")
 
     def test_scripts_by_family(self):
         ubuntu_setup = setup_script("ubuntu")

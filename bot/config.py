@@ -23,18 +23,6 @@ class Config:
     db_path: str
     default_admin_id: int
     log_level: str
-    proxmox_url: str
-    proxmox_token_id: str
-    proxmox_token_secret: str
-    proxmox_node: str
-    proxmox_storage: str
-    proxmox_template: str
-    proxmox_bridge: str
-    proxmox_verify_ssl: bool
-    proxmox_ct_ssh_public_key: str
-    proxmox_ct_ssh_private_key: str
-    proxmox_ct_ssh_key_b64: str
-    proxmox_ct_root_password: str
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -52,20 +40,4 @@ class Config:
             db_path=os.environ.get("DB_PATH", "data/admins.db").strip(),
             default_admin_id=_optional_int("DEFAULT_ADMIN_ID") or DEFAULT_ADMIN_ID,
             log_level=os.environ.get("LOG_LEVEL", "INFO").strip().upper(),
-            proxmox_url=os.environ.get("PROXMOX_URL", "https://10.220.147.72:8006").strip().rstrip("/"),
-            proxmox_token_id=os.environ.get("PROXMOX_TOKEN_ID", "").strip(),
-            proxmox_token_secret=os.environ.get("PROXMOX_TOKEN_SECRET", "").strip(),
-            proxmox_node=os.environ.get("PROXMOX_NODE", "pve").strip(),
-            proxmox_storage=os.environ.get("PROXMOX_STORAGE", "local-lvm").strip(),
-            proxmox_template=os.environ.get(
-                "PROXMOX_TEMPLATE",
-                "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst",
-            ).strip(),
-            proxmox_bridge=os.environ.get("PROXMOX_BRIDGE", "vmbr0").strip(),
-            proxmox_verify_ssl=os.environ.get("PROXMOX_VERIFY_SSL", "false").strip().lower()
-            in ("1", "true", "yes", "on"),
-            proxmox_ct_ssh_public_key=os.environ.get("PROXMOX_CT_SSH_PUBLIC_KEY", "").strip(),
-            proxmox_ct_ssh_private_key=os.environ.get("PROXMOX_CT_SSH_PRIVATE_KEY", "").strip(),
-            proxmox_ct_ssh_key_b64=os.environ.get("PROXMOX_CT_SSH_KEY_B64", "").strip(),
-            proxmox_ct_root_password=os.environ.get("PROXMOX_CT_ROOT_PASSWORD", "").strip(),
         )
