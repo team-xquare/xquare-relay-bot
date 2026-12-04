@@ -86,6 +86,15 @@ def parse_packages(raw: str) -> tuple[list[str], list[str]]:
     return selected, unknown
 
 
+def family_from_os_release(text: str) -> str:
+    value = text.lower()
+    if any(name in value for name in ("ubuntu", "debian", "linuxmint", "pop!_os")):
+        return "ubuntu"
+    if any(name in value for name in ("rhel", "centos", "fedora", "rocky", "alma", "amzn", "oracle")):
+        return "redhat"
+    raise ValueError("OS 자동 감지에 실패했습니다. os 옵션을 직접 지정해 주세요.")
+
+
 def setup_script(family: str) -> str:
     if family == "redhat":
         return "\n".join(
