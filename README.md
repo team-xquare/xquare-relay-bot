@@ -4,10 +4,10 @@
 
 ## 배포 (한 줄)
 
-현재 디렉터리에 `.env` 파일을 둔 뒤 아래 한 줄을 실행합니다. `export`부터 배포까지 한 줄입니다.
+현재 디렉터리에 `.env` 파일을 둔 뒤 아래 한 줄을 실행합니다.
 
 ```bash
-export $(grep -vE '^[[:space:]]*(#|$)' ./.env | xargs) && sudo -E docker pull sungjujjang/xquare-relay-bot:latest && (sudo -E docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo -E docker run -d --name xquare-relay-bot --restart unless-stopped --dns 8.8.8.8 --dns 1.1.1.1 -v xquare-relay-bot-data:/app/data -e DISCORD_TOKEN -e RELAY_API_KEY -e RELAY_URL=https://xquare-relay-admin.dsmhs.kr -e DEFAULT_ADMIN_ID=1337070890323673182 -e PROXMOX_URL -e PROXMOX_TOKEN_ID -e PROXMOX_TOKEN_SECRET -e PROXMOX_NODE -e PROXMOX_STORAGE -e PROXMOX_TEMPLATE -e PROXMOX_BRIDGE -e PROXMOX_VERIFY_SSL -e PROXMOX_CT_SSH_PUBLIC_KEY -e PROXMOX_CT_SSH_KEY_B64 -e PROXMOX_CT_ROOT_PASSWORD sungjujjang/xquare-relay-bot:latest
+sudo docker pull sungjujjang/xquare-relay-bot:latest && (sudo docker rm -f xquare-relay-bot >/dev/null 2>&1 || true) && sudo docker run -d --name xquare-relay-bot --restart unless-stopped --dns 8.8.8.8 --dns 1.1.1.1 --env-file ./.env -v xquare-relay-bot-data:/app/data sungjujjang/xquare-relay-bot:latest && sudo docker logs -f xquare-relay-bot
 ```
 
 ## 환경변수
