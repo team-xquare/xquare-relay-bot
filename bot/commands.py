@@ -9,8 +9,10 @@ import discord
 from discord import app_commands
 
 from .formatting import code_block, pretty
+from .npm import NPMClient, NPMError, _certificate_domains
 from .relay import RelayError
 from .scripts import AVAILABLE_PACKAGES, install_script, parse_packages, setup_script
+from .ui import PagerView
 
 
 log = logging.getLogger("xquare.commands")
@@ -19,6 +21,11 @@ OS_CHOICES = [
     app_commands.Choice(name="auto (자동 감지)", value="auto"),
     app_commands.Choice(name="ubuntu / debian", value="ubuntu"),
     app_commands.Choice(name="redhat / centos / fedora", value="redhat"),
+]
+
+SCHEME_CHOICES = [
+    app_commands.Choice(name="http", value="http"),
+    app_commands.Choice(name="https", value="https"),
 ]
 
 
@@ -93,29 +100,29 @@ def _gateway_embed(items: list[dict[str, Any]], show_token: bool) -> discord.Emb
     online_count = sum(1 for item in items if item.get("online"))
     color = discord.Color.green() if items and online_count == len(items) else discord.Color.orange()
     embed = discord.Embed(
-        title="게이트웨이 상태",
-        description=f"총 {len(items)}개 · 온라인 {online_count}개 · 오프라인 {len(items) - online_count}개",
+        title="게이트웨이 목록",
+        description=f"총 **{len(items)}개** · 온라인 **{online_count}개** · 오프라인 **{len(items) - online_count}개**",
         color=color,
     )
     embed.timestamp = discord.utils.utcnow()
+    if not items:
+        embed.add_field(name="목록", value="등록된 게이트웨이가 없습니다.", inline=False)
+        return embed
     for item in items[:20]:
         name = _escape(item.get("name"))
-        status = "ONLINE" if item.get("online") else "OFFLINE"
+        online = bool(item.get("online"))
+        status = "ONLINE" if online else "OFFLINE"
         enabled = "ON" if item.get("enabled") else "OFF"
         token = str(item.get("token") or "-")
         if not show_token and token != "-":
-            token = f"{token[:4]}..."
-        description = _escape(item.get("description", ""))
-        value = "\n".join(
-            [
-                f"**상태** `{status}`",
-                f"**활성** `{enabled}`",
-                f"**세션** `{item.get('sessions', 0)}`",
-                f"**토큰** `{_escape(token)}`",
-                f"**설명** {description}",
-            ]
+            token = f"{token[:4]}..." if len(token) > 4 else "***"
+        description = _escape(item.get("description", "")) or "-"
+        value = (
+            f"**상태** `{status}`  **활성** `{enabled}`  **세션** `{item.get('sessions', 0)}`\n"
+            f"**토큰** `{_escape(token)}`\n"
+            f"**설명** {description}"
         )
-        embed.add_field(name=f"{name} · {status}", value=value, inline=True)
+        embed.add_field(name=name, value=value, inline=False)
     if len(items) > 20:
         embed.add_field(name="추가 게이트웨이", value=f"이외 {len(items) - 20}개는 생략했습니다.", inline=False)
     return embed
@@ -125,32 +132,265 @@ def _vm_embed(items: list[dict[str, Any]]) -> discord.Embed:
     enabled_count = sum(1 for item in items if item.get("enabled"))
     color = discord.Color.green() if items and enabled_count == len(items) else discord.Color.orange()
     embed = discord.Embed(
-        title="가상 머신",
-        description=f"총 {len(items)}대 · 활성 {enabled_count}대 · 비활성 {len(items) - enabled_count}대",
+        title="가상 머신 목록",
+        description=f"총 **{len(items)}대** · 활성 **{enabled_count}대** · 비활성 **{len(items) - enabled_count}대**",
         color=color,
     )
     embed.timestamp = discord.utils.utcnow()
+    if not items:
+        embed.add_field(name="목록", value="등록된 VM이 없습니다.", inline=False)
+        return embed
     for item in items[:20]:
         name = _escape(item.get("name"))
         uid = _escape(item.get("vm_uid"))
         status = "ON" if item.get("enabled") else "OFF"
         target = _escape(f"{item.get('ip')}:{item.get('ssh_port', 22)}")
         username = _escape(item.get("username"))
-        description = _escape(item.get("description", ""))
-        value = "\n".join(
-            [
-                f"**UID** `{uid}`",
-                f"**상태** `{status}`",
-                f"**주소** `{target}`",
-                f"**기본 사용자** `{username}`",
-                f"**접속** `ssh <user>-{uid}@<relay-host> -p 22022`",
-                f"**설명** {description}",
-            ]
+        description = _escape(item.get("description", "")) or "-"
+        value = (
+            f"**UID** `{uid}`  **상태** `{status}`\n"
+            f"**주소** `{target}`  **기본 사용자** `{username}`\n"
+            f"**접속** `ssh <user>-{uid}@<relay-host> -p 22022`\n"
+            f"**설명** {description}"
         )
-        embed.add_field(name=f"{name} · {status}", value=value, inline=True)
+        embed.add_field(name=name, value=value, inline=False)
     if len(items) > 20:
         embed.add_field(name="추가 VM", value=f"이외 {len(items) - 20}대는 생략했습니다.", inline=False)
     return embed
+
+
+def _gateway_pages(items: list[dict[str, Any]], show_token: bool, per_page: int = 5) -> list[discord.Embed]:
+    if not items:
+        return [_gateway_embed([], show_token)]
+    online_count = sum(1 for item in items if item.get("online"))
+    page_count = (len(items) + per_page - 1) // per_page
+    pages = []
+    for index in range(page_count):
+        embed = _gateway_embed(items[index * per_page : (index + 1) * per_page], show_token)
+        embed.description = (
+            f"총 **{len(items)}개** · 온라인 **{online_count}개** · "
+            f"페이지 **{index + 1} / {page_count}**"
+        )
+        pages.append(embed)
+    return pages
+
+
+def _vm_pages(items: list[dict[str, Any]], per_page: int = 5) -> list[discord.Embed]:
+    if not items:
+        return [_vm_embed([])]
+    enabled_count = sum(1 for item in items if item.get("enabled"))
+    page_count = (len(items) + per_page - 1) // per_page
+    pages = []
+    for index in range(page_count):
+        embed = _vm_embed(items[index * per_page : (index + 1) * per_page])
+        embed.description = (
+            f"총 **{len(items)}대** · 활성 **{enabled_count}대** · "
+            f"페이지 **{index + 1} / {page_count}**"
+        )
+        pages.append(embed)
+    return pages
+
+
+def _npm_host_embed(
+    items: list[dict[str, Any]],
+    *,
+    total: int | None = None,
+    page: int = 1,
+    pages: int = 1,
+) -> discord.Embed:
+    total_count = len(items) if total is None else total
+    enabled_count = sum(1 for item in items if item.get("enabled"))
+    embed = discord.Embed(
+        title="NPM 프록시 호스트",
+        description=(
+            f"총 **{total_count}개** · 이 페이지 활성 **{enabled_count}개** · "
+            f"페이지 **{page} / {pages}**"
+        ),
+        color=discord.Color.green() if enabled_count == len(items) and items else discord.Color.orange(),
+    )
+    embed.timestamp = discord.utils.utcnow()
+    if not items:
+        embed.add_field(name="목록", value="등록된 프록시 호스트가 없습니다.", inline=False)
+        return embed
+    for item in items:
+        domains = [str(domain) for domain in item.get("domain_names", [])]
+        domain_text = _escape(", ".join(domains) or "-")
+        target = _escape(
+            f"{item.get('forward_scheme', 'http')}://{item.get('forward_host')}:{item.get('forward_port')}"
+        )
+        certificate = item.get("certificate")
+        if isinstance(certificate, dict) and certificate.get("nice_name"):
+            certificate_text = str(certificate["nice_name"])
+        else:
+            certificate_text = f"#{item.get('certificate_id')}" if item.get("certificate_id") else "없음"
+        value = "\n".join(
+            [
+                f"**도메인** {domain_text}",
+                f"**포워딩** `{target}`",
+                f"**인증서** `{_escape(certificate_text)}`",
+                f"**상태** `{'ON' if item.get('enabled') else 'OFF'}`",
+            ]
+        )
+        label = domains[0] if domains else "-"
+        embed.add_field(name=f"#{item.get('id')} · {_escape(label)}", value=value, inline=False)
+    return embed
+
+
+def _npm_host_pages(items: list[dict[str, Any]], per_page: int = 5) -> list[discord.Embed]:
+    if not items:
+        return [_npm_host_embed([])]
+    page_count = (len(items) + per_page - 1) // per_page
+    return [
+        _npm_host_embed(
+            items[index * per_page : (index + 1) * per_page],
+            total=len(items),
+            page=index + 1,
+            pages=page_count,
+        )
+        for index in range(page_count)
+    ]
+
+
+def _npm_cert_embed(
+    items: list[dict[str, Any]],
+    *,
+    total: int | None = None,
+    page: int = 1,
+    pages: int = 1,
+) -> discord.Embed:
+    total_count = len(items) if total is None else total
+    embed = discord.Embed(
+        title="NPM 인증서",
+        description=f"총 **{total_count}개** · 페이지 **{page} / {pages}**",
+        color=discord.Color.blurple(),
+    )
+    embed.timestamp = discord.utils.utcnow()
+    if not items:
+        embed.add_field(name="목록", value="등록된 인증서가 없습니다.", inline=False)
+        return embed
+    for item in items:
+        domains = _certificate_domains(item)
+        expires = str(item.get("expires_on") or "-")[:10]
+        value = "\n".join(
+            [
+                f"**이름** {_escape(item.get('nice_name') or '-')}",
+                f"**도메인** {_escape(', '.join(domains) or '-')}",
+                f"**제공자** `{_escape(item.get('provider') or '-')}`",
+                f"**만료** `{_escape(expires)}`",
+            ]
+        )
+        embed.add_field(name=f"#{item.get('id')} · {_escape(item.get('nice_name') or '-')}", value=value, inline=False)
+    return embed
+
+
+def _npm_cert_pages(items: list[dict[str, Any]], per_page: int = 5) -> list[discord.Embed]:
+    if not items:
+        return [_npm_cert_embed([])]
+    page_count = (len(items) + per_page - 1) // per_page
+    return [
+        _npm_cert_embed(
+            items[index * per_page : (index + 1) * per_page],
+            total=len(items),
+            page=index + 1,
+            pages=page_count,
+        )
+        for index in range(page_count)
+    ]
+
+
+class NPMAddModal(discord.ui.Modal, title="NPM 프록시 추가"):
+    domain = discord.ui.TextInput(
+        label="도메인",
+        placeholder="app.dsmhs.kr 또는 a.dsmhs.kr,b.dsmhs.kr",
+        max_length=500,
+    )
+    ip = discord.ui.TextInput(label="포워딩 IP", placeholder="10.0.1.23", max_length=255)
+    port = discord.ui.TextInput(label="포트", default="80", max_length=5)
+    certificate = discord.ui.TextInput(
+        label="인증서 ID / 이름 / 도메인",
+        placeholder="비우면 도메인에 맞는 인증서 자동 선택",
+        required=False,
+        max_length=255,
+    )
+
+    def __init__(self, npm: NPMClient, pager: "NPMListView") -> None:
+        super().__init__()
+        self.npm = npm
+        self.pager = pager
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(thinking=True)
+        try:
+            host = await self.npm.create_proxy_host(
+                domain=str(self.domain.value or ""),
+                forward_host=str(self.ip.value or ""),
+                forward_port=int(self.port.value or "80"),
+                certificate=str(self.certificate.value or ""),
+            )
+        except (ValueError, NPMError) as exc:
+            await interaction.followup.send(f"NPM 프록시 추가 실패\n{code_block(str(exc))}")
+            return
+        await self.pager.reload()
+        await interaction.followup.send(
+            content="NPM 프록시를 추가했습니다.",
+            embed=_npm_host_embed([host], total=1),
+        )
+
+
+class NPMListView(PagerView):
+    def __init__(self, owner_id: int, pages: list[discord.Embed], refresh, npm: NPMClient) -> None:
+        super().__init__(owner_id, pages, refresh)
+        self.npm = npm
+        self.mode = "hosts"
+        self.add_button = discord.ui.Button(label="프록시 추가", style=discord.ButtonStyle.success, row=1)
+        self.add_button.callback = self._open_add
+        self.toggle_button = discord.ui.Button(label="인증서 보기", style=discord.ButtonStyle.secondary, row=1)
+        self.toggle_button.callback = self._toggle
+        self.add_item(self.add_button)
+        self.add_item(self.toggle_button)
+
+    async def reload(self) -> None:
+        if self.mode == "certs":
+            pages = _npm_cert_pages(await self.npm.list_certificates())
+        elif self.refresh_callback is not None:
+            pages = await self.refresh_callback()
+        else:
+            pages = self.pages
+        self.pages = pages or [discord.Embed(title="목록", description="표시할 항목이 없습니다.")]
+        self.index = min(self.index, len(self.pages) - 1)
+        self._sync()
+        if self.message is not None:
+            await self.message.edit(embed=self.pages[self.index], view=self)
+
+    async def _open_add(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(NPMAddModal(self.npm, self))
+
+    async def _toggle(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        self.mode = "certs" if self.mode == "hosts" else "hosts"
+        self.index = 0
+        self.add_button.disabled = self.mode == "certs"
+        self.toggle_button.label = "프록시 보기" if self.mode == "certs" else "인증서 보기"
+        await self.reload()
+
+
+async def _send_pages(interaction: discord.Interaction, pages: list[discord.Embed], refresh) -> None:
+    view = PagerView(interaction.user.id, pages, refresh)
+    view.message = await interaction.followup.send(embed=pages[0], view=view)
+
+
+async def _send_npm_list(interaction: discord.Interaction) -> None:
+    npm = interaction.client.npm
+    if not npm.enabled:
+        await reply(interaction, "NPM_URL, NPM_EMAIL, NPM_PASSWORD을 설정해 주세요.")
+        return
+
+    async def build() -> list[discord.Embed]:
+        return _npm_host_pages(await npm.list_proxy_hosts())
+
+    pages = await build()
+    view = NPMListView(interaction.user.id, pages, build, npm)
+    view.message = await interaction.followup.send(embed=pages[0], view=view)
 
 
 @app_commands.command(name="ping", description="봇이 살아있는지 확인합니다.")
@@ -180,9 +420,13 @@ class VMGroup(app_commands.Group, name="vm"):
     @app_commands.check(is_admin)
     async def list(self, interaction: discord.Interaction) -> None:
         await defer(interaction)
-        data = await interaction.client.relay.list_vms()
-        items = data.get("items", []) if isinstance(data, dict) else []
-        await reply(interaction, embed=_vm_embed(items))
+
+        async def build() -> list[discord.Embed]:
+            data = await interaction.client.relay.list_vms()
+            items = data.get("items", []) if isinstance(data, dict) else []
+            return _vm_pages(items)
+
+        await _send_pages(interaction, await build(), build)
 
     @app_commands.command(name="get", description="VM 한 대의 상세 정보를 조회합니다.")
     @app_commands.describe(uid="VM UID")
@@ -378,9 +622,13 @@ class GatewayGroup(app_commands.Group, name="gateway"):
     @app_commands.check(is_admin)
     async def list(self, interaction: discord.Interaction, show_token: bool = False) -> None:
         await defer(interaction)
-        data = await interaction.client.relay.list_gateways()
-        items = data.get("items", []) if isinstance(data, dict) else []
-        await reply(interaction, embed=_gateway_embed(items, show_token))
+
+        async def build() -> list[discord.Embed]:
+            data = await interaction.client.relay.list_gateways()
+            items = data.get("items", []) if isinstance(data, dict) else []
+            return _gateway_pages(items, show_token)
+
+        await _send_pages(interaction, await build(), build)
 
     @app_commands.command(name="add", description="게이트웨이를 등록합니다.")
     @app_commands.describe(
@@ -449,6 +697,61 @@ class GatewayGroup(app_commands.Group, name="gateway"):
         await reply(interaction, f"게이트웨이 {name} 삭제 완료\n{pretty(data)}")
 
 
+class NPMGroup(app_commands.Group, name="npm"):
+    @app_commands.command(name="list", description="Nginx Proxy Manager 프록시 호스트 목록을 조회합니다.")
+    @app_commands.check(is_admin)
+    async def list(self, interaction: discord.Interaction) -> None:
+        await defer(interaction)
+        await _send_npm_list(interaction)
+
+    @app_commands.command(name="certs", description="NPM 인증서 목록을 조회합니다.")
+    @app_commands.check(is_admin)
+    async def certs(self, interaction: discord.Interaction) -> None:
+        await defer(interaction)
+        npm = interaction.client.npm
+        if not npm.enabled:
+            await reply(interaction, "NPM_URL, NPM_EMAIL, NPM_PASSWORD을 설정해 주세요.")
+            return
+
+        async def build() -> list[discord.Embed]:
+            return _npm_cert_pages(await npm.list_certificates())
+
+        await _send_pages(interaction, await build(), build)
+
+    @app_commands.command(name="add", description="NPM에 프록시 호스트를 추가합니다.")
+    @app_commands.describe(
+        domain="대상 도메인 (쉼표로 여러 개 가능)",
+        ip="포워딩할 내부 IP",
+        port="포워딩 포트 (기본 80)",
+        certificate="인증서 ID/이름/도메인, 비우면 자동 선택",
+        scheme="포워딩 스킴 (기본 http)",
+    )
+    @app_commands.choices(scheme=SCHEME_CHOICES)
+    @app_commands.check(is_admin)
+    async def add(
+        self,
+        interaction: discord.Interaction,
+        domain: str,
+        ip: str,
+        port: int = 80,
+        certificate: Optional[str] = None,
+        scheme: str = "http",
+    ) -> None:
+        await defer(interaction)
+        npm = interaction.client.npm
+        if not npm.enabled:
+            await reply(interaction, "NPM_URL, NPM_EMAIL, NPM_PASSWORD을 설정해 주세요.")
+            return
+        host = await npm.create_proxy_host(
+            domain=domain,
+            forward_host=ip,
+            forward_port=port,
+            certificate=certificate or "",
+            forward_scheme=scheme,
+        )
+        await reply(interaction, "NPM 프록시를 추가했습니다.", embed=_npm_host_embed([host], total=1))
+
+
 class AdminGroup(app_commands.Group, name="admin"):
     @app_commands.command(name="list", description="봇 관리자 목록을 조회합니다.")
     @app_commands.check(is_admin)
@@ -487,4 +790,5 @@ def register_commands(bot: discord.Client) -> None:
     bot.tree.add_command(RelayGroup())
     bot.tree.add_command(VMGroup())
     bot.tree.add_command(GatewayGroup())
+    bot.tree.add_command(NPMGroup())
     bot.tree.add_command(AdminGroup())
