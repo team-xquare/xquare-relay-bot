@@ -23,6 +23,10 @@ class Config:
     db_path: str
     default_admin_id: int
     log_level: str
+    npm_url: str
+    npm_email: str
+    npm_password: str
+    npm_verify_ssl: bool
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -40,4 +44,9 @@ class Config:
             db_path=os.environ.get("DB_PATH", "data/admins.db").strip(),
             default_admin_id=_optional_int("DEFAULT_ADMIN_ID") or DEFAULT_ADMIN_ID,
             log_level=os.environ.get("LOG_LEVEL", "INFO").strip().upper(),
+            npm_url=os.environ.get("NPM_URL", "http://10.0.1.10:81").strip().rstrip("/"),
+            npm_email=os.environ.get("NPM_EMAIL", "").strip(),
+            npm_password=os.environ.get("NPM_PASSWORD", "").strip(),
+            npm_verify_ssl=os.environ.get("NPM_VERIFY_SSL", "true").strip().lower()
+            in ("1", "true", "yes", "on"),
         )
